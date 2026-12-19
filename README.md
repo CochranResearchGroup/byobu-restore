@@ -87,6 +87,15 @@ BYOBU_SESSION_STATE_DIR="$HOME/.local/state/byobu-session-state/autosave/latest"
   byobu-session-state list
 ```
 
+## Recover companion sessions
+
+To recover companion sessions after reboot, list exact session names, one per
+line, in `~/.byobu/restore-sessions`. The first ordinary no-argument restore
+checks the prior boot snapshot, skips live sessions, and leaves companions
+detached. Explicit snapshot and session overrides bypass this step. Update
+the list when renaming sessions. Only layouts and directories are restored.
+
+
 ## Choose the shared session
 
 Override the target for one invocation:

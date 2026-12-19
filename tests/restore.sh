@@ -25,6 +25,8 @@ export TEST_ATTACH_LOG="$test_root/attached"
 export BYOBU_SESSION_STATE_DIR="$test_root/state"
 export BYOBU_SESSION_STATE_HELPER="$repo_root/bin/byobu-session-state"
 unset TMUX TMUX_PANE
+export HOME="$test_root/home"
+mkdir -p "$HOME/.byobu"
 export BYOBU_RESTORE_SESSION=recovered-work
 
 if "$repo_root/bin/byobu-restore" >/dev/null 2>&1; then
@@ -92,4 +94,28 @@ if BYOBU_RESTORE_SESSION=missing "$repo_root/bin/byobu-restore" >/dev/null 2>&1;
   printf 'fallback must not migrate unrelated previous-boot sessions\n' >&2
   exit 1
 fi
+tmux new-session -d -s 'other work' -n extra 'sleep 120'
+tmux new-session -d -s "other work extended" -n existing "sleep 120"
+tmux new-session -d -s unrelated 'sleep 120'
+"$repo_root/libexec/byobu-session-autosave" >/dev/null
+printf 'old-boot\n' > "$BYOBU_SESSION_STATE_DIR/autosave/latest/boot-id"
+printf 'other work\ncodex-bots\n' > "$HOME/.byobu/restore-sessions"
+tmux kill-session -t 'other work'
+tmux kill-session -t unrelated
+tmux kill-session -t default
+"$repo_root/bin/byobu-restore" >/dev/null
+[ "$(tmux list-windows -t '=other work' -F "#W")" = extra ]
+tmux kill-session -t "other work"
+tmux kill-session -t default
+rm "$BYOBU_SESSION_STATE_DIR/companions-boot"
+"$repo_root/bin/byobu-restore" latest >/dev/null
+! tmux has-session -t '=other work' 2>/dev/null || exit 1
+"$repo_root/libexec/byobu-session-autosave" >/dev/null
+"$repo_root/bin/byobu-restore" >/dev/null
+[ "$(tmux list-windows -t '=other work' -F '#W')" = extra ]
+[ "$(tmux list-windows -t '=codex-bots' -F '#W' | wc -l)" -eq 2 ]
+! tmux has-session -t '=unrelated' 2>/dev/null || exit 1
+tmux kill-session -t 'other work'
+"$repo_root/bin/byobu-restore" >/dev/null
+! tmux has-session -t '=other work' 2>/dev/null || exit 1
 printf 'restore test passed\n'
