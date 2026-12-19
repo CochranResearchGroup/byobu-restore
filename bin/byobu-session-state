@@ -366,7 +366,7 @@ cmd_restore() {
 
   local target_session="${2:-$session_name}"
   validate_session_name "$target_session"
-  if tmux has-session -t "$target_session" 2>/dev/null; then
+  if tmux has-session -t "=$target_session" 2>/dev/null; then
     fail "target session already exists: $target_session"
   fi
 

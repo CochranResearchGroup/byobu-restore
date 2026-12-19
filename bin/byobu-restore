@@ -22,6 +22,9 @@ session matching its name, or SESSION-SNAPSHOT when explicitly supplied.
 The target defaults to default. Without arguments, try latest, then previous-boot
 for the same session name. Explicit snapshot selections never fall back.
 
+On first ordinary attach after reboot, also recover names listed in
+~/.byobu/restore-sessions from the prior boot, if available.
+
 Environment:
   BYOBU_RESTORE_SESSION       Override the shared target session for this run
   BYOBU_SESSION_STATE_DIR     Override the state directory
@@ -107,6 +110,51 @@ if ! tmux has-session -t "=$target" 2>/dev/null; then
   BYOBU_SESSION_STATE_DIR="$snapshot_dir" "$helper" restore "$snapshot" "$target"
   flock -u 9
   exec 9>&-
+fi
+
+restore_companions() {
+  local boot marker="$state_root/companions-boot"
+  local names="$HOME/.byobu/restore-sessions" dir name expected file match
+  [ -r "$names" ] || return 0
+  boot=$(cat /proc/sys/kernel/random/boot_id) || return 0
+  [ -n "$boot" ] && [ -d "$snapshot_root" ] || return 0
+  [ -f "$marker" ] && [ "$boot" = "$(<"$marker")" ] && return 0
+  exec 9>"$snapshot_root/.lock"
+  flock -s 9
+  dir="$snapshot_root/latest"
+  if [ -f "$dir/boot-id" ] && [ "$boot" = "$(<"$dir/boot-id")" ]; then
+    dir="$snapshot_root/previous-boot"
+  fi
+  if [ -s "$dir/boot-id" ] && [ "$boot" != "$(<"$dir/boot-id")" ]; then
+    while IFS= read -r name || [ -n "$name" ]; do
+      [ -n "$name" ] || continue
+      tmux has-session -t "=$name" 2>/dev/null && continue
+      expected=$(printf 'session_name=%q' "$name")
+      match=
+      for file in "$dir"/session-*.snapshot; do
+        [ -f "$file" ] || continue
+        [ "$(head -n 1 "$file")" = "$expected" ] || continue
+        if [ -n "$match" ]; then
+          printf 'Ambiguous companion snapshot for %s, skipping.\n' "$name" >&2
+          match=
+          break
+        fi
+        match=$(basename "$file" .snapshot)
+      done
+      if [ -n "$match" ]; then
+        BYOBU_SESSION_STATE_DIR="$dir" "$helper" restore "$match" "$name" </dev/null ||
+          printf 'Could not restore companion %s. Check its windows.\n' "$name" >&2
+      fi
+    done < "$names"
+    # Reattaching must not resurrect sessions deliberately closed this boot.
+    echo "$boot" > "$marker"
+  fi
+  flock -u 9
+  exec 9>&-
+}
+
+if [ "$#" -eq 0 ] && [ -z "${BYOBU_RESTORE_SESSION:-}" ]; then
+  restore_companions
 fi
 
 if [ -z "${BYOBU_RESTORE_SESSION:-}" ]; then
